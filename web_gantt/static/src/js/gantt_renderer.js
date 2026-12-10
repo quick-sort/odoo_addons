@@ -170,6 +170,12 @@ export class GanttRenderer extends Component {
         return this.baseCellHeight;
     }
 
+    get contentTop() {
+        // A fixed blank band below the header hosts marker labels; rows scroll
+        // underneath it so labels never overlap tasks.
+        return this.headerHeight + this.cellHeight;
+    }
+
     getRows(data) {
         const collapsedKey = Object.keys(this.state.collapsedIds || {}).sort().join(',');
         if (this._rowsCache && this._rowsCache.data === data && this._rowsCache.collapsedKey === collapsedKey) {
@@ -217,8 +223,11 @@ export class GanttRenderer extends Component {
     }
 
     getRowAtY(y) {
+        if (y < this.contentTop) {
+            return null;
+        }
         const rows = this.getRows(this.props.data);
-        const index = Math.floor((y - this.headerHeight + this.state.scrollY) / this.cellHeight);
+        const index = Math.floor((y - this.contentTop + this.state.scrollY) / this.cellHeight);
         if (index < 0 || index >= rows.length) {
             return null;
         }
@@ -227,7 +236,7 @@ export class GanttRenderer extends Component {
 
     getMaxScrollY(rect) {
         const rows = this.getRows(this.props.data);
-        const viewportHeight = rect.height - this.headerHeight;
+        const viewportHeight = rect.height - this.contentTop;
         return Math.max(0, rows.length * this.cellHeight - viewportHeight);
     }
 
@@ -335,7 +344,7 @@ export class GanttRenderer extends Component {
                 cellWidth = this.cellWidth;
             }
             const width = Math.ceil(this.sidebarWidth + totalUnits * cellWidth + 1);
-            const height = Math.ceil(this.headerHeight + rows.length * this.cellHeight + 1);
+            const height = Math.ceil(this.contentTop + rows.length * this.cellHeight + 1);
             const pixelScale = Math.min(2, maxWidth / width, maxWidth / height);
 
             const canvas = document.createElement('canvas');
@@ -537,7 +546,7 @@ export class GanttRenderer extends Component {
         ctx.beginPath();
         for (const x of this.getScaleBoundaries(dates)) {
             if (x >= this.sidebarWidth && x <= rect.width) {
-                ctx.moveTo(x, this.headerHeight);
+                ctx.moveTo(x, this.contentTop);
                 ctx.lineTo(x, rect.height);
             }
         }
@@ -548,8 +557,8 @@ export class GanttRenderer extends Component {
         // Horizontal grid lines (rows: group headers + tasks)
         const rows = this.getRows(data);
         for (let i = 0; i <= rows.length; i++) {
-            const y = this.headerHeight + i * this.cellHeight - this.state.scrollY;
-            if (y >= this.headerHeight && y <= rect.height) {
+            const y = this.contentTop + i * this.cellHeight - this.state.scrollY;
+            if (y >= this.contentTop && y <= rect.height) {
                 ctx.beginPath();
                 ctx.moveTo(this.sidebarWidth, y);
                 ctx.lineTo(rect.width, y);
@@ -689,8 +698,9 @@ export class GanttRenderer extends Component {
 
         // Labels: two lanes, placed to the right of the line; skip a label
         // when both lanes are already occupied at that x.
-        const labelHeight = 16;
-        const laneY = [this.headerHeight + 2, this.headerHeight + 20];
+        // Both lanes fit inside the fixed blank band (one row high).
+        const labelHeight = 14;
+        const laneY = [this.headerHeight + 2, this.headerHeight + 18];
         const laneRight = [this.sidebarWidth, this.sidebarWidth];
         ctx.font = '11px Arial';
         ctx.textBaseline = 'middle';
@@ -893,9 +903,17 @@ export class GanttRenderer extends Component {
         ctx.strokeStyle = '#dee2e6';
         ctx.strokeRect(0, 0, this.sidebarWidth, rect.height);
 
+        // Bottom edge of the marker band, aligned with the timeline grid.
+        ctx.strokeStyle = '#e9ecef';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(0, this.contentTop);
+        ctx.lineTo(this.sidebarWidth, this.contentTop);
+        ctx.stroke();
+
         ctx.save();
         ctx.beginPath();
-        ctx.rect(0, this.headerHeight, this.sidebarWidth, rect.height - this.headerHeight);
+        ctx.rect(0, this.contentTop, this.sidebarWidth, rect.height - this.contentTop);
         ctx.clip();
 
         ctx.textBaseline = 'middle';
@@ -903,9 +921,9 @@ export class GanttRenderer extends Component {
         const rows = this.getRows(data);
 
         rows.forEach((row, index) => {
-            const y = this.headerHeight + index * this.cellHeight - this.state.scrollY;
+            const y = this.contentTop + index * this.cellHeight - this.state.scrollY;
             const rowBottom = y + this.cellHeight;
-            if (rowBottom <= this.headerHeight || y >= rect.height) {
+            if (rowBottom <= this.contentTop || y >= rect.height) {
                 return;
             }
 
@@ -996,7 +1014,7 @@ export class GanttRenderer extends Component {
     drawTasks(ctx, data, dates, rect) {
         ctx.save();
         ctx.beginPath();
-        ctx.rect(this.sidebarWidth, this.headerHeight, rect.width - this.sidebarWidth, rect.height - this.headerHeight);
+        ctx.rect(this.sidebarWidth, this.contentTop, rect.width - this.sidebarWidth, rect.height - this.contentTop);
         ctx.clip();
 
         const rows = this.getRows(data);
@@ -1018,10 +1036,10 @@ export class GanttRenderer extends Component {
             const startX = this.dateToX(start, dates);
             const endX = this.dateToX(end, dates);
             const width = Math.max(endX - startX, 5);
-            const y = this.headerHeight + (index * this.cellHeight) + 4 - this.state.scrollY;
+            const y = this.contentTop + (index * this.cellHeight) + 4 - this.state.scrollY;
             const height = this.cellHeight - 8;
 
-            if (y + this.cellHeight > this.headerHeight && y < rect.height) {
+            if (y + this.cellHeight > this.contentTop && y < rect.height) {
                 const isHovered = this.state.hoveredTask?.id === task.id;
                 const isDragged = this.state.draggedTask?.id === task.id;
                 const taskRgb = this.hexToRgb(this.resolveTaskColor(task));
@@ -1208,7 +1226,7 @@ export class GanttRenderer extends Component {
 
     drawScrollbar(ctx, rect) {
         const rows = this.getRows(this.props.data);
-        const viewportHeight = rect.height - this.headerHeight;
+        const viewportHeight = rect.height - this.contentTop;
         const contentHeight = rows.length * this.cellHeight;
         if (contentHeight <= viewportHeight) {
             this.scrollbarMetrics = null;
@@ -1218,7 +1236,7 @@ export class GanttRenderer extends Component {
 
         const trackWidth = this.scrollbarWidth;
         const trackX = rect.width - trackWidth;
-        const trackY = this.headerHeight;
+        const trackY = this.contentTop;
         const trackHeight = viewportHeight;
         const thumbHeight = Math.max(24, (viewportHeight / contentHeight) * trackHeight);
         const maxScrollY = contentHeight - viewportHeight;
@@ -1369,6 +1387,9 @@ export class GanttRenderer extends Component {
     }
 
     getTaskAt(x, y) {
+        if (y < this.contentTop) {
+            return null;
+        }
         for (const group of this.props.data) {
             for (const task of group.tasks) {
                 if (task._rect &&
@@ -1541,7 +1562,7 @@ export class GanttRenderer extends Component {
             this.canvasRef.el.style.cursor = overCaret ? 'pointer' : 'default';
             // Sidebar labels are truncated to fit; show the full text of the
             // hovered row in a tooltip.
-            if (row && y >= this.headerHeight) {
+            if (row && y >= this.contentTop) {
                 this.state.tooltip = {
                     visible: true,
                     content:
